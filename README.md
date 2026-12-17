@@ -2,6 +2,10 @@
 
 本仓库整理 CUDA 从入门到进阶的官方文档、硬件架构、进阶库与开源项目，便于系统学习与查阅。
 
+可运行的 Thor 教学示例：[tcgen05 异步矩阵乘与 TMEM](TensorCore/Tcgen05/README.md)，包含两个 CUDA demo、编译运行方法及本机验证结果。
+
+Triton 入门示例：[向量加法 kernel 与学习资料](trition/README.md)，包含中文代码注释、CUDA 写法对照、正确性检查及可选性能测试。
+
 ---
 
 ## 目录

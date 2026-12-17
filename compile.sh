@@ -7,6 +7,7 @@
 #   -r, --release    Release 模式构建（默认）
 #   -c, --clean      清理构建目录
 #   -j, --jobs N     并行编译任务数（默认：自动检测）
+#   --asm / --no-asm  导出或跳过 SASS 和 PTX（默认导出）
 #   -h, --help       显示帮助信息
 
 set -e  # 遇到错误立即退出
@@ -15,6 +16,7 @@ set -e  # 遇到错误立即退出
 BUILD_TYPE="Release"
 CLEAN=false
 CLUSTERS=false
+EXPORT_ASM=ON
 JOBS=$(nproc 2>/dev/null || echo 4)  # 自动检测 CPU 核心数，默认 4
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="${SCRIPT_DIR}/build"
@@ -22,6 +24,14 @@ BUILD_DIR="${SCRIPT_DIR}/build"
 # 解析命令行参数
 while [[ $# -gt 0 ]]; do
     case $1 in
+        --asm)
+            EXPORT_ASM=ON
+            shift
+            ;;
+        --no-asm)
+            EXPORT_ASM=OFF
+            shift
+            ;;
         --clusters)
             CLUSTERS=true
             shift
@@ -53,6 +63,8 @@ while [[ $# -gt 0 ]]; do
             echo "  -c, --clean       清理构建目录"
             echo "  -j, --jobs N      并行编译任务数（默认：自动检测）"
             echo "  --clusters          只编译 Thor 2-SM GEMM 的全部 cluster 组合"
+            echo "  --asm             同时导出 SASS 和 PTX 到 build/asm/（默认）"
+            echo "  --no-asm          仅编译，不导出汇编"
             echo "  -h, --help        显示帮助信息"
             echo ""
             echo "默认检测首张可见 GPU 和 CUTLASS。可用 CUDAARCHS=110 或 CUTLASS_ROOT=/path/to/cutlass 覆盖。"
@@ -98,7 +110,7 @@ if [[ -n "${CUDAARCHS:-}" ]]; then
     arch_args=("-DCMAKE_CUDA_ARCHITECTURES=${CUDAARCHS}" -DCUDATRAIN_AUTO_ARCH=OFF)
 fi
 cmake .. -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" "${arch_args[@]}" \
-    -UTENSORCORE_CUDA_ARCH -DCUTLASS_ROOT:PATH="${CUTLASS_ROOT:-}"
+    -DCUDATRAIN_EXPORT_ASM="${EXPORT_ASM}" -UTENSORCORE_CUDA_ARCH -DCUTLASS_ROOT:PATH="${CUTLASS_ROOT:-}"
 
 # 编译
 echo ""
@@ -118,6 +130,9 @@ echo "构建完成！"
 echo "=========================================="
 echo "构建类型: ${BUILD_TYPE}"
 echo "可执行文件位置: ${BUILD_DIR}/bin/"
+if [ "$EXPORT_ASM" = ON ]; then
+    echo "SASS / PTX 位置: ${BUILD_DIR}/asm/"
+fi
 echo ""
 echo "bin 目录现有文件（可能包含之前构建的程序）:"
 ls -lh "${BUILD_DIR}/bin/" 2>/dev/null || echo "  (无)"

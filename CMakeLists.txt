@@ -78,6 +78,8 @@ message(STATUS "CUDA Include Dirs: ${CUDAToolkit_INCLUDE_DIRS}")
 # 添加顶层目录到 include 路径，以便找到 utils 头文件
 include_directories(${CMAKE_SOURCE_DIR})
 
+option(CUDATRAIN_EXPORT_ASM "Export SASS and PTX from the built CUDA programs" OFF)
+
 # 添加子目录
 add_subdirectory(utils)
 add_subdirectory(Matmul)
@@ -89,3 +91,6 @@ add_subdirectory(CUB)
 add_subdirectory(TensorCore)
 # add_subdirectory(Resize)
 
+if(CUDATRAIN_EXPORT_ASM)
+    include(cmake/ExportAsm.cmake)
+endif()

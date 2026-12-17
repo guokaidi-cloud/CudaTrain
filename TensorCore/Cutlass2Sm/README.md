@@ -89,6 +89,13 @@ QKV 将三个投影沿输出通道合并。Gate/Up 同样合并两组权重，�
 
 ## 如何确认用到了双 CTA 指令
 
+通过 `bash compile.sh --clusters` 构建后，可以直接查询各个组合的汇编。以下命令检查 4×1×1 中的双 CTA 矩阵乘加和 TMA 多播。
+
+```bash
+grep -nE 'UTCHMMA\.2CTA|UTMALDG.*MULTICAST' build/asm/cutlass_2sm_gemm_4x1x1.sass
+grep -nF 'tcgen05.mma.cta_group::2' build/asm/cutlass_2sm_gemm_4x1x1.ptx
+```
+
 在 Thor 上执行 `bash compile.sh` 后，可以查看设备端的反汇编并检查越界访问。单独构建时请使用 `build/2sm/bin/` 下的程序。
 
 ```bash

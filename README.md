@@ -24,6 +24,18 @@ CUTLASS_ROOT=/path/to/cutlass bash compile.sh
 CUDAARCHS=110 bash compile.sh
 ```
 
+### 查看 SASS 和 PTX
+
+```bash
+bash compile.sh                 # 编译默认示例，导出汇编
+bash compile.sh --clusters -j 4 # 编译并导出 6 个静态 cluster 版本
+bash compile.sh --no-asm        # 只编译，保留已有汇编
+```
+
+默认会用 CUDA Toolkit 的 `cuobjdump` 从本次构建的程序导出 `build/asm/<目标名>.sass` 和 `build/asm/<目标名>.ptx`。SASS 是目标 GPU 的机器码反汇编，PTX 是同一次编译保留的中间代码。使用设备分离编译时，PTX 来自设备链接前的编译单元。存在多个 PTX 模块时，文件名还会包含模块和架构。
+
+GEMM 的文件名包含 cluster 形状，例如基线 `cutlass_2sm_gemm_2x1x1.sass` 和 `cutlass_2sm_gemm_4x1x1.ptx`。每个组合单独导出，重复运行脚本可补回删除的汇编。其他组合的旧文件会保留。`--asm` 可以显式开启导出，等同于默认行为。直接使用 CMake 时传入 `-DCUDATRAIN_EXPORT_ASM=ON` 并构建 `cuda_asm` 或 `cutlass_clusters` 目标。
+
 ---
 
 ## 目录

@@ -24,7 +24,12 @@ function(add_thor_demo target source)
     add_executable(${target} "${source}")
     target_link_libraries(${target} PRIVATE CUDA::cudart)
     set_target_properties(${target} PROPERTIES CUDA_ARCHITECTURES OFF)
-    target_compile_options(${target} PRIVATE -gencode=arch=compute_110a,code=sm_110a)
+    if(CUDATRAIN_EXPORT_ASM)
+        # 在同一次编译中保留 PTX，且只为 sm_110a 生成机器码。
+        target_compile_options(${target} PRIVATE "-gencode=arch=compute_110a,code=[compute_110a,sm_110a]")
+    else()
+        target_compile_options(${target} PRIVATE -gencode=arch=compute_110a,code=sm_110a)
+    endif()
 endfunction()
 
 message(STATUS "Thor sm_110a: tmem_roundtrip, tcgen05_async_mma")

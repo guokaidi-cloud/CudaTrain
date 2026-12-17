@@ -4,16 +4,21 @@
 
 ## 编译和运行
 
-在仓库根目录执行。已验证的环境为 NVIDIA Thor、CUDA 13.0、CMake 3.28 和 CUTLASS 4.4.2。将 `CUTLASS_ROOT` 指向含有 `include/` 和 `tools/util/include/` 的 [CUTLASS 源码目录](https://github.com/NVIDIA/cutlass)。
+在仓库根目录执行。已验证的环境为 NVIDIA Thor、CUDA 13.0、CMake 3.28 和 CUTLASS 4.4.2。脚本会[自动检测 GPU 和 CUTLASS 路径](../../README.md#一键编译-cuda-示例)。
+
+```bash
+bash compile.sh
+./build/bin/cutlass_2sm_gemm
+```
+
+如需单独构建这个示例，将 `CUTLASS_ROOT` 指向含有 `include/` 和 `tools/util/include/` 的 [CUTLASS 源码目录](https://github.com/NVIDIA/cutlass)。
 
 ```bash
 cmake -S . -B build/2sm -DCMAKE_BUILD_TYPE=Release \
-  -DCUTLASS_ROOT=/path/to/cutlass
+  -DCMAKE_CUDA_ARCHITECTURES=110 -DCUTLASS_ROOT=/path/to/cutlass
 cmake --build build/2sm --target cutlass_2sm_gemm -j2
 ./build/2sm/bin/cutlass_2sm_gemm
 ```
-
-这个目标使用 `compute_110a,sm_110a`，其余目标沿用原来的架构配置。全新构建目录若未指定 `CUTLASS_ROOT`，CMake 会跳过这个示例。
 
 ## 为什么 GEMM 参数是 N、50、K
 
@@ -51,11 +56,11 @@ QKV 将三个投影沿输出通道合并。Gate/Up 同样合并两组权重，�
 
 ## 如何确认用到了双 CTA 指令
 
-在上述 Thor 环境上，可以查看设备端的反汇编并检查越界访问。
+在 Thor 上执行 `bash compile.sh` 后，可以查看设备端的反汇编并检查越界访问。单独构建时请使用 `build/2sm/bin/` 下的程序。
 
 ```bash
-cuobjdump --dump-sass ./build/2sm/bin/cutlass_2sm_gemm | grep -m 3 'UTCHMMA\.2CTA'
-compute-sanitizer --tool memcheck --error-exitcode 1 ./build/2sm/bin/cutlass_2sm_gemm
+cuobjdump --dump-sass ./build/bin/cutlass_2sm_gemm | grep -m 3 'UTCHMMA\.2CTA'
+compute-sanitizer --tool memcheck --error-exitcode 1 ./build/bin/cutlass_2sm_gemm
 ```
 
 本次验证在反汇编中看到了 `UTCHMMA.2CTA`，三种形状共校验 588,800 个元素，memcheck 报告 0 个错误。性能测试请直接运行可执行文件，检测工具会增加执行时间。

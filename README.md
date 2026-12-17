@@ -8,6 +8,22 @@
 
 Triton 入门示例：[向量加法 kernel 与学习资料](trition/README.md)，包含中文代码注释、CUDA 写法对照、正确性检查及可选性能测试。
 
+## 一键编译 CUDA 示例
+
+在仓库根目录执行 `bash compile.sh`。脚本用 CUDA Runtime 检测首张可见 GPU，遵循 `CUDA_VISIBLE_DEVICES`。程序统一放在 `build/bin/`。如果检测不到设备，脚本会提示并使用编译器默认架构。Triton 的 Python 示例在运行时编译，见 [Triton 说明](trition/README.md)。
+
+在 Thor 和 nvcc 13+ 上，普通目标使用 `sm_110`，`tmem_roundtrip` 和 `tcgen05_async_mma` 使用 `sm_110a`。找到兼容的 CUTLASS 时，还会构建 `cutlass_2sm_gemm`，共 10 个可执行文件。其他架构会跳过这三个 Thor 专用程序。
+
+脚本依次查找 `third_party/cutlass`、`../cutlass`、`../FlashRT/third_party/cutlass`、`/usr/local/cutlass` 和 `/opt/cutlass`。找不到时仅跳过 GEMM 示例。可用以下环境变量覆盖自动选择。
+
+```bash
+# 指定 CUTLASS 源码目录。显式指定的目录若缺少必要头文件，配置会报错。
+CUTLASS_ROOT=/path/to/cutlass bash compile.sh
+
+# 在没有可见 GPU 的编译机上指定目标计算能力，例如 Thor 的 11.0
+CUDAARCHS=110 bash compile.sh
+```
+
 ---
 
 ## 目录

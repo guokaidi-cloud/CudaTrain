@@ -22,7 +22,9 @@
 
 ## 编译
 
-本机已用 **CUDA 13.0 / nvcc 13.0.48** 编译并运行通过。独立构建，不需要修改仓库原有 CMake 架构配置：
+本机已用 **CUDA 13.0 / nvcc 13.0.48** 编译并运行通过。在仓库根目录执行 `bash compile.sh` 即可自动检测 Thor，生成 `build/bin/tmem_roundtrip` 和 `build/bin/tcgen05_async_mma`。
+
+也可以只构建本目录的两个 demo，后文命令采用这种独立构建方式。
 
 ```bash
 cd /home/nvidia/synapx/kaidiguo/CudaTrain/TensorCore/Tcgen05

@@ -36,10 +36,24 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 # 查找CUDA Toolkit
 find_package(CUDAToolkit REQUIRED)
 
-# 设置CUDA架构（根据您的GPU调整）
-# 常见架构: 70(V100), 75(RTX 20系列), 80(A100), 86(RTX 30系列), 89(RTX 40系列)
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-    set(CMAKE_CUDA_ARCHITECTURES 89)
+# compile.sh 每次配置都重新查询，避免复用其他 GPU 的旧缓存。
+option(CUDATRAIN_AUTO_ARCH "Detect the first visible CUDA GPU" OFF)
+if(CUDATRAIN_AUTO_ARCH AND NOT CMAKE_CROSSCOMPILING)
+    try_run(gpu_result gpu_compiled "${CMAKE_BINARY_DIR}/gpu_probe"
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/detect_cuda_arch.cpp"
+        LINK_LIBRARIES CUDA::cudart RUN_OUTPUT_VARIABLE gpu_arch)
+    if(gpu_compiled AND gpu_result STREQUAL "0" AND gpu_arch MATCHES "^[0-9]+$")
+        execute_process(COMMAND "${CMAKE_CUDA_COMPILER}" --list-gpu-code
+            OUTPUT_VARIABLE gpu_codes RESULT_VARIABLE list_result)
+        if(list_result EQUAL 0 AND NOT gpu_codes MATCHES "sm_${gpu_arch}([^0-9]|$)")
+            message(WARNING "nvcc 不支持 sm_${gpu_arch}，沿用编译器默认架构。可用 CUDAARCHS 指定目标。")
+        else()
+            message(STATUS "CUDA device 0: sm_${gpu_arch}")
+            set(CMAKE_CUDA_ARCHITECTURES "${gpu_arch}" CACHE STRING "Detected CUDA architecture" FORCE)
+        endif()
+    else()
+        message(WARNING "未检测到可用 CUDA GPU，沿用编译器默认架构。可用 CUDAARCHS 指定目标。")
+    endif()
 endif()
 
 # 设置编译选项

@@ -1,33 +1,66 @@
-add_executable(tensorcore_demo demo.cu)
-
-target_link_libraries(tensorcore_demo PRIVATE CUDA::cudart)
-
-target_compile_options(tensorcore_demo PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>
-)
-
-# WMMA 需要 Volta+（sm_70）。父工程若为 52 等旧架构，设备端不会展开 nvcuda::wmma。
-# 配置：cmake -B build -DTENSORCORE_CUDA_ARCH=86
-if(NOT DEFINED TENSORCORE_CUDA_ARCH)
-    set(TENSORCORE_CUDA_ARCH "75" CACHE STRING "TensorCore demo GPU arch number only, e.g. 70,75,80,86,89 (>=70)")
+# WMMA 跟随普通 CUDA 目标；直接使用 CMake 时仍可单独覆盖。
+if(TENSORCORE_CUDA_ARCH)
+    set(wmma_arch "${TENSORCORE_CUDA_ARCH}")
+else()
+    set(wmma_arch "${CMAKE_CUDA_ARCHITECTURES}")
+endif()
+if(wmma_arch MATCHES "^[0-9]+$" AND wmma_arch LESS 70)
+    message(STATUS "跳过 tensorcore_demo（WMMA 需要 sm_70 或更高架构）")
+else()
+    add_executable(tensorcore_demo demo.cu)
+    target_link_libraries(tensorcore_demo PRIVATE CUDA::cudart)
+    target_compile_options(tensorcore_demo PRIVATE --expt-relaxed-constexpr)
+    set_target_properties(tensorcore_demo PROPERTIES CUDA_ARCHITECTURES "${wmma_arch}")
 endif()
 
-set_target_properties(tensorcore_demo PROPERTIES
-    CUDA_ARCHITECTURES "${TENSORCORE_CUDA_ARCH}"
-)
+# 这三个示例只针对 Thor，内联 PTX 不能同时生成通用 sm_110 代码。
+if(NOT CMAKE_CUDA_ARCHITECTURES MATCHES "(^|;)110(-real)?(;|$)" OR
+   NOT CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" OR CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 13)
+    message(STATUS "跳过 Thor 专用示例（需要 sm_110 和 nvcc 13+）")
+    return()
+endif()
 
-# 仅显式指定 CUTLASS_ROOT 时启用 Thor 示例，不改变其他目标的编译架构。
+function(add_thor_demo target source)
+    add_executable(${target} "${source}")
+    target_link_libraries(${target} PRIVATE CUDA::cudart)
+    set_target_properties(${target} PROPERTIES CUDA_ARCHITECTURES OFF)
+    target_compile_options(${target} PRIVATE -gencode=arch=compute_110a,code=sm_110a)
+endfunction()
+
+message(STATUS "Thor sm_110a: tmem_roundtrip, tcgen05_async_mma")
+add_thor_demo(tmem_roundtrip Tcgen05/tmem_roundtrip.cu)
+add_thor_demo(tcgen05_async_mma Tcgen05/tcgen05_async_mma.cu)
+
+# 自动探测的路径不写入缓存，以便下次配置时重新检测。
 set(CUTLASS_ROOT "" CACHE PATH "CUTLASS source directory for the optional Thor 2-SM GEMM")
 if(CUTLASS_ROOT)
-    if(NOT EXISTS "${CUTLASS_ROOT}/include/cutlass/cutlass.h" OR
-       NOT EXISTS "${CUTLASS_ROOT}/tools/util/include/cutlass/util/packed_stride.hpp")
-        message(FATAL_ERROR "CUTLASS_ROOT must contain include/ and tools/util/include/")
-    endif()
-    add_executable(cutlass_2sm_gemm Cutlass2Sm/main.cu)
-    target_include_directories(cutlass_2sm_gemm PRIVATE
-        "${CUTLASS_ROOT}/include" "${CUTLASS_ROOT}/tools/util/include")
-    target_link_libraries(cutlass_2sm_gemm PRIVATE CUDA::cudart CUDA::cublas)
-    set_target_properties(cutlass_2sm_gemm PROPERTIES CUDA_ARCHITECTURES OFF)
-    target_compile_options(cutlass_2sm_gemm PRIVATE
-        --expt-relaxed-constexpr -gencode=arch=compute_110a,code=sm_110a)
+    set(candidates "${CUTLASS_ROOT}")
+else()
+    set(candidates
+        "${PROJECT_SOURCE_DIR}/third_party/cutlass"
+        "${PROJECT_SOURCE_DIR}/../cutlass"
+        "${PROJECT_SOURCE_DIR}/../FlashRT/third_party/cutlass"
+        "/usr/local/cutlass" "/opt/cutlass")
 endif()
+foreach(root IN LISTS candidates)
+    if(EXISTS "${root}/include/cutlass/cutlass.h" AND
+       EXISTS "${root}/include/cutlass/gemm/collective/builders/sm100_umma_builder.inl" AND
+       EXISTS "${root}/tools/util/include/cutlass/util/packed_stride.hpp")
+        get_filename_component(cutlass_dir "${root}" REALPATH)
+        break()
+    endif()
+endforeach()
+if(NOT cutlass_dir)
+    if(CUTLASS_ROOT)
+        message(FATAL_ERROR "CUTLASS_ROOT 缺少 SM100 或 tools/util 头文件: ${CUTLASS_ROOT}")
+    endif()
+    message(STATUS "未找到兼容的 CUTLASS，跳过 cutlass_2sm_gemm。可设置 CUTLASS_ROOT。")
+    return()
+endif()
+
+message(STATUS "Thor sm_110a: cutlass_2sm_gemm (CUTLASS: ${cutlass_dir})")
+add_thor_demo(cutlass_2sm_gemm Cutlass2Sm/main.cu)
+target_include_directories(cutlass_2sm_gemm PRIVATE
+    "${cutlass_dir}/include" "${cutlass_dir}/tools/util/include")
+target_link_libraries(cutlass_2sm_gemm PRIVATE CUDA::cublas)
+target_compile_options(cutlass_2sm_gemm PRIVATE --expt-relaxed-constexpr)

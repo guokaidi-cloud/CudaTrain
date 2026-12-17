@@ -14,6 +14,7 @@ set -e  # 遇到错误立即退出
 # 默认配置
 BUILD_TYPE="Release"
 CLEAN=false
+CLUSTERS=false
 JOBS=$(nproc 2>/dev/null || echo 4)  # 自动检测 CPU 核心数，默认 4
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="${SCRIPT_DIR}/build"
@@ -21,6 +22,10 @@ BUILD_DIR="${SCRIPT_DIR}/build"
 # 解析命令行参数
 while [[ $# -gt 0 ]]; do
     case $1 in
+        --clusters)
+            CLUSTERS=true
+            shift
+            ;;
         -d|--debug)
             BUILD_TYPE="Debug"
             shift
@@ -47,6 +52,7 @@ while [[ $# -gt 0 ]]; do
             echo "  -r, --release     Release 模式构建（默认）"
             echo "  -c, --clean       清理构建目录"
             echo "  -j, --jobs N      并行编译任务数（默认：自动检测）"
+            echo "  --clusters          只编译 Thor 2-SM GEMM 的全部 cluster 组合"
             echo "  -h, --help        显示帮助信息"
             echo ""
             echo "默认检测首张可见 GPU 和 CUTLASS。可用 CUDAARCHS=110 或 CUTLASS_ROOT=/path/to/cutlass 覆盖。"
@@ -99,7 +105,11 @@ echo ""
 echo "=========================================="
 echo "开始编译 (${JOBS} 个并行任务)"
 echo "=========================================="
-cmake --build . -j "${JOBS}"
+if [ "$CLUSTERS" = true ]; then
+    cmake --build . --target cutlass_clusters -j "${JOBS}"
+else
+    cmake --build . -j "${JOBS}"
+fi
 
 # 显示构建结果
 echo ""

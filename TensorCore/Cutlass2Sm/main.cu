@@ -1,4 +1,6 @@
 #include <cstdio>
+#include <cstring>
+#include <charconv>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -19,7 +21,7 @@ void check(cutlass::Status s) {
   if (s != cutlass::Status::kSuccess) throw std::runtime_error(cutlassGetStatusString(s));
 }
 
-void benchmark(cublasHandle_t handle, const char* name, int n, int k) {
+void benchmark(cublasHandle_t handle, const char* name, int n, int k, int repeats, bool csv) {
   // 取 1/32 的整数倍，使任意顺序的 FP32 部分和都可精确表示。
   std::mt19937 rng(42);
   std::uniform_int_distribution<int> dist(-8, 8);
@@ -64,7 +66,6 @@ void benchmark(cublasHandle_t handle, const char* name, int n, int k) {
   }
 
   // 复用已初始化的算子和 workspace，仅计时 GEMM。
-  constexpr int repeats = 200;
   cudaEvent_t start, stop;
   check(cudaEventCreate(&start));
   check(cudaEventCreate(&stop));
@@ -77,22 +78,46 @@ void benchmark(cublasHandle_t handle, const char* name, int n, int k) {
   check(cudaEventElapsedTime(&ms, start, stop));
   check(cudaEventDestroy(start));
   check(cudaEventDestroy(stop));
+  if (csv) {
+    std::printf("%dx%dx1,%s,%d,%d,%d,%d,%.6f\n", kClusterM, kClusterN, name,
+                kTokens, n, k, repeats, ms * 1000 / repeats);
+    return;
+  }
   std::printf("PASS %-7s M=%d N=%d K=%d  checked=%d  mean=%.3f us\n",
               name, kTokens, n, k, count, ms * 1000 / repeats);
 }
 }  // namespace
 
-int main() try {
+int main(int argc, char** argv) try {
+  int repeats = 200;
+  bool csv = false;
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--csv") == 0) {
+      csv = true;
+    } else if (std::strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) {
+      const char* arg = argv[++i];
+      const char* end = arg + std::strlen(arg);
+      auto result = std::from_chars(arg, end, repeats);
+      if (result.ec != std::errc{} || result.ptr != end || repeats < 1 || repeats > 100000)
+        throw std::invalid_argument("--iterations must be in [1,100000]");
+    } else {
+      throw std::invalid_argument("Usage: <program> [--csv] [--iterations N]");
+    }
+  }
   cudaDeviceProp prop{};
   check(cudaGetDeviceProperties(&prop, 0));
-  std::printf("%s (SM %d.%d)\n", prop.name, prop.major, prop.minor);
+  if (!csv) {
+    std::printf("%s (SM %d.%d)  cluster=%dx%dx1  tile=256x64x64  iterations=%d\n",
+                prop.name, prop.major, prop.minor, expert_fp16::kClusterM,
+                expert_fp16::kClusterN, repeats);
+  }
   if (prop.major != 11 || prop.minor != 0)
     throw std::runtime_error("This example targets Thor sm_110a");
   cublasHandle_t handle;
   check(cublasCreate(&handle));
-  benchmark(handle, "QKV", 2560, 1024);
-  benchmark(handle, "Gate/Up", 8192, 1024);
-  benchmark(handle, "Down", 1024, 4096);
+  benchmark(handle, "QKV", 2560, 1024, repeats, csv);
+  benchmark(handle, "Gate/Up", 8192, 1024, repeats, csv);
+  benchmark(handle, "Down", 1024, 4096, repeats, csv);
   check(cublasDestroy(handle));
   return 0;
 } catch (const std::exception& e) {

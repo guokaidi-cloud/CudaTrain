@@ -20,7 +20,19 @@ constexpr int kAlignment = 8;  // 8 个 FP16，即 16 字节
 
 // 两个 CTA 在两个 SM 上协作，每次沿归约维推进 64 个元素。
 using Tile = cute::Shape<cute::_256, cute::_64, cute::_64>;
-using Cluster = cute::Shape<cute::_2, cute::_1, cute::_1>;
+// 2-SM 固定每对 CTA 协作。扩大 cluster 只增加同组的 CTA 对数。
+#ifndef EXPERT_CLUSTER_M
+#define EXPERT_CLUSTER_M 2
+#endif
+#ifndef EXPERT_CLUSTER_N
+#define EXPERT_CLUSTER_N 1
+#endif
+constexpr int kClusterM = EXPERT_CLUSTER_M;
+constexpr int kClusterN = EXPERT_CLUSTER_N;
+static_assert(kClusterM >= 2 && kClusterN >= 1 && kClusterM * kClusterN <= 8);
+static_assert((kClusterM & (kClusterM - 1)) == 0 && (kClusterN & (kClusterN - 1)) == 0,
+              "This tile uses power-of-two TMA multicast groups");
+using Cluster = cute::Shape<cute::Int<kClusterM>, cute::Int<kClusterN>, cute::_1>;
 
 // 无源矩阵 C（void）。用 FP32 做收尾计算，写回 FP16。
 using Epi = typename cutlass::epilogue::collective::CollectiveBuilder<

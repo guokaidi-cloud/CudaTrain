@@ -4,6 +4,8 @@
 
 可运行的 Thor 教学示例：[tcgen05 异步矩阵乘与 TMEM](TensorCore/Tcgen05/README.md)，包含两个 CUDA demo、编译运行方法及本机验证结果。
 
+[Thor 上的 CUTLASS 2-SM GEMM](TensorCore/Cutlass2Sm/README.md) 用三个 FP16 线性投影演示权重预打包、双 SM 协作和 cuBLAS 逐元素校验。
+
 Triton 入门示例：[向量加法 kernel 与学习资料](trition/README.md)，包含中文代码注释、CUDA 写法对照、正确性检查及可选性能测试。
 
 ---

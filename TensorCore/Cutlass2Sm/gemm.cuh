@@ -18,8 +18,14 @@ using TC = cutlass::arch::OpClassTensorOp;
 constexpr int kTokens = 50;
 constexpr int kAlignment = 8;  // 8 个 FP16，即 16 字节
 
-// 两个 CTA 在两个 SM 上协作，每次沿归约维推进 64 个元素。
-using Tile = cute::Shape<cute::_256, cute::_64, cute::_64>;
+// CUTLASS 第 1 维是输出通道，第 2 维是 token，第 3 维是 K 步长。
+#ifndef EXPERT_TILE_M
+#define EXPERT_TILE_M 256
+#define EXPERT_TILE_N 64
+#define EXPERT_TILE_K 64
+#endif
+using Tile = cute::Shape<cute::Int<EXPERT_TILE_M>, cute::Int<EXPERT_TILE_N>,
+                         cute::Int<EXPERT_TILE_K>>;
 // 2-SM 固定每对 CTA 协作。扩大 cluster 只增加同组的 CTA 对数。
 #ifndef EXPERT_CLUSTER_M
 #define EXPERT_CLUSTER_M 2

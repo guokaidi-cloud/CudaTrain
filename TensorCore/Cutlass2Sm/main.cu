@@ -21,7 +21,9 @@ void check(cutlass::Status s) {
   if (s != cutlass::Status::kSuccess) throw std::runtime_error(cutlassGetStatusString(s));
 }
 
-void benchmark(cublasHandle_t handle, const char* name, int n, int k, int repeats, bool csv) {
+#include "measure.cuh"
+
+void benchmark(cublasHandle_t handle, const char* name, int n, int k, int repeats, bool csv, int batches) {
   // 取 1/32 的整数倍，使任意顺序的 FP32 部分和都可精确表示。
   std::mt19937 rng(42);
   std::uniform_int_distribution<int> dist(-8, 8);
@@ -65,6 +67,11 @@ void benchmark(cublasHandle_t handle, const char* name, int n, int k, int repeat
     }
   }
 
+  if (batches) {
+    tune_projection(name, n, k, dp.get(), dx.get(), expected, op, workspace.get(), repeats, batches);
+    return;
+  }
+
   // 复用已初始化的算子和 workspace，仅计时 GEMM。
   cudaEvent_t start, stop;
   check(cudaEventCreate(&start));
@@ -89,10 +96,17 @@ void benchmark(cublasHandle_t handle, const char* name, int n, int k, int repeat
 }  // namespace
 
 int main(int argc, char** argv) try {
-  int repeats = 200;
+  int repeats = 200, batches = 0;
   bool csv = false;
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--csv") == 0) {
+      csv = true;
+    } else if (std::strcmp(argv[i], "--tune-batches") == 0 && i + 1 < argc) {
+      const char* arg = argv[++i];
+      const char* end = arg + std::strlen(arg);
+      auto result = std::from_chars(arg, end, batches);
+      if (result.ec != std::errc{} || result.ptr != end || batches < 1 || batches > 1000)
+        throw std::invalid_argument("--tune-batches must be in [1,1000]");
       csv = true;
     } else if (std::strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) {
       const char* arg = argv[++i];
@@ -101,23 +115,23 @@ int main(int argc, char** argv) try {
       if (result.ec != std::errc{} || result.ptr != end || repeats < 1 || repeats > 100000)
         throw std::invalid_argument("--iterations must be in [1,100000]");
     } else {
-      throw std::invalid_argument("Usage: <program> [--csv] [--iterations N]");
+      throw std::invalid_argument("Usage: <program> [--csv] [--iterations N] [--tune-batches N]");
     }
   }
   cudaDeviceProp prop{};
   check(cudaGetDeviceProperties(&prop, 0));
   if (!csv) {
-    std::printf("%s (SM %d.%d)  cluster=%dx%dx1  tile=256x64x64  iterations=%d\n",
+    std::printf("%s (SM %d.%d)  cluster=%dx%dx1  tile=%dx%dx%d  iterations=%d\n",
                 prop.name, prop.major, prop.minor, expert_fp16::kClusterM,
-                expert_fp16::kClusterN, repeats);
+                expert_fp16::kClusterN, EXPERT_TILE_M, EXPERT_TILE_N, EXPERT_TILE_K, repeats);
   }
   if (prop.major != 11 || prop.minor != 0)
     throw std::runtime_error("This example targets Thor sm_110a");
   cublasHandle_t handle;
   check(cublasCreate(&handle));
-  benchmark(handle, "QKV", 2560, 1024, repeats, csv);
-  benchmark(handle, "Gate/Up", 8192, 1024, repeats, csv);
-  benchmark(handle, "Down", 1024, 4096, repeats, csv);
+  benchmark(handle, "QKV", 2560, 1024, repeats, csv, batches);
+  benchmark(handle, "Gate/Up", 8192, 1024, repeats, csv, batches);
+  benchmark(handle, "Down", 1024, 4096, repeats, csv, batches);
   check(cublasDestroy(handle));
   return 0;
 } catch (const std::exception& e) {

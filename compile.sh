@@ -7,6 +7,8 @@
 #   -r, --release    Release 模式构建（默认）
 #   -c, --clean      清理构建目录
 #   -j, --jobs N     并行编译任务数（默认：自动检测）
+#   --clusters       编译 6 个 Thor 2-SM cluster 组合
+#   --tune           编译 48 个 Tile × Cluster 组合
 #   --asm / --no-asm  导出或跳过 SASS 和 PTX（默认导出）
 #   -h, --help       显示帮助信息
 
@@ -15,7 +17,7 @@ set -e  # 遇到错误立即退出
 # 默认配置
 BUILD_TYPE="Release"
 CLEAN=false
-CLUSTERS=false
+BUILD_TARGET=all
 EXPORT_ASM=ON
 JOBS=$(nproc 2>/dev/null || echo 4)  # 自动检测 CPU 核心数，默认 4
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,8 +34,12 @@ while [[ $# -gt 0 ]]; do
             EXPORT_ASM=OFF
             shift
             ;;
+        --tune)
+            BUILD_TARGET=cutlass_tune
+            shift
+            ;;
         --clusters)
-            CLUSTERS=true
+            BUILD_TARGET=cutlass_clusters
             shift
             ;;
         -d|--debug)
@@ -62,7 +68,8 @@ while [[ $# -gt 0 ]]; do
             echo "  -r, --release     Release 模式构建（默认）"
             echo "  -c, --clean       清理构建目录"
             echo "  -j, --jobs N      并行编译任务数（默认：自动检测）"
-            echo "  --clusters          只编译 Thor 2-SM GEMM 的全部 cluster 组合"
+            echo "  --tune            编译 48 个 Tile × Cluster 组合"
+            echo "  --clusters        只编译 Thor 2-SM GEMM 的全部 cluster 组合"
             echo "  --asm             同时导出 SASS 和 PTX 到 build/asm/（默认）"
             echo "  --no-asm          仅编译，不导出汇编"
             echo "  -h, --help        显示帮助信息"
@@ -117,11 +124,7 @@ echo ""
 echo "=========================================="
 echo "开始编译 (${JOBS} 个并行任务)"
 echo "=========================================="
-if [ "$CLUSTERS" = true ]; then
-    cmake --build . --target cutlass_clusters -j "${JOBS}"
-else
-    cmake --build . -j "${JOBS}"
-fi
+cmake --build . --target "$BUILD_TARGET" -j "${JOBS}"
 
 # 显示构建结果
 echo ""

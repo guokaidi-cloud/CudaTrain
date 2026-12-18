@@ -53,6 +53,20 @@ python3 TensorCore/Cutlass2Sm/sweep.py --clusters 4x1x1 8x1x1
 
 本实验将 cluster 限制为最多 8 个 CTA，第一维必须为偶数。另两个候选 `2x3x1` 和 `6x1x1` 在 Thor、CUTLASS 4.4.2 和本 Tile 下无法通过 TMA 描述符的分块整除检查，故未纳入测试。
 
+## 联合调优 Tile 和 Cluster
+
+```bash
+bash compile.sh --tune -j 12
+python3 TensorCore/Cutlass2Sm/tune.py --confirm-rounds 7
+```
+
+调优使用 8 种 Tile（通道 128/256，token 32/64，K 步长 64/128）和上面的 6 种 Cluster，共 48 个静态配置。保留原有的 6 个可执行文件名。其他配置在文件名里标明 Tile，例如 `build/bin/cutlass_2sm_gemm_4x1x1_tile_128x32x64`。默认同时生成 PTX 和 SASS。
+
+- `single` 连续发射单个 GEMM，复用同一份权重。
+- `graph18` 在一张 CUDA Graph 中串行执行 18 个相同形状的 GEMM。输入相同，18 份权重内容相同但地址不同，输出也分别存储。每个输出均与 cuBLAS 参考结果比较。计时按 GEMM 次数归一化。这个测试同时改变了发射方式和权重工作集，无法单独量化缓存影响。
+- 默认初筛打乱全部组合，每个投影和模式测 5 批，每批 540 次 GEMM。选取每项前两名的并集，以及原 Tile 的 2×1×1、4×1×1 两个对照组，每轮重新打乱复测。默认复测 5 轮，每轮 1800 次，示例命令增加到 7 轮。每种模式计时前预热 20 次发射。
+- `build/tune-时间戳/` 下的 `raw.csv` 保存每批均值，`screen.csv` 和 `confirm.csv` 分别按初筛和复测的中位数排名。单位为微秒。耗时降幅为正表示更快，两个对照组固定使用 Tile 256×64×64。可用 `--output` 指定新目录。运行 `python3 TensorCore/Cutlass2Sm/tune.py --help` 查看其余参数。
+
 ## 为什么 GEMM 参数是 N、50、K
 
 从模型看，输入为行主序的 `X[50,K]` 和 `W[N,K]`，输出为 `Y[50,N] = X × Wᵀ`。将等式转置，得到 `Yᵀ = W × Xᵀ`。这样就可以把较长的输出通道维 N 放在 CUTLASS 的第一维，较短的 50 放在第二维。
